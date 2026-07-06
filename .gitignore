@@ -2,5 +2,6 @@ node_modules/
 dist/
 release/
 devdata/
+assets/icon.png
 *.log
 .DS_Store

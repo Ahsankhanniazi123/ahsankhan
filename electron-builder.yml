@@ -1,0 +1,46 @@
+appId: com.medpos.app
+productName: MedPOS
+copyright: Copyright © 2026 MedPOS
+
+directories:
+  output: release
+  buildResources: assets
+
+files:
+  - dist/**/*
+  - electron/**/*
+  - database/**/*
+  - package.json
+
+asarUnpack:
+  - node_modules/better-sqlite3/**/*
+
+npmRebuild: true
+
+mac:
+  category: public.app-category.medical
+  target:
+    - target: dmg
+      arch:
+        - x64
+        - arm64
+  icon: assets/icon.icns
+  hardenedRuntime: false
+
+dmg:
+  title: MedPOS Installer
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: assets/icon.ico
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: MedPOS

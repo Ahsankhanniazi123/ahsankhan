@@ -8,7 +8,8 @@
   "license": "UNLICENSED",
   "private": true,
   "scripts": {
-    "postinstall": "node scripts/generate-icon.js",
+    "postinstall": "node scripts/generate-icon.js && electron-builder install-app-deps",
+    "rebuild": "electron-builder install-app-deps",
     "dev": "concurrently -k \"vite\" \"wait-on http://localhost:5173 && electron .\"",
     "dev:web": "concurrently -k \"node electron/server/index.js\" \"vite\"",
     "dev:server": "node electron/server/index.js",

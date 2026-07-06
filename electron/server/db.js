@@ -22,8 +22,18 @@ function initDb(dataDir) {
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');
 
+  // Apply the schema atomically. SQLite DDL is transactional, so wrapping the
+  // whole schema in BEGIN/COMMIT means an interrupted first launch can never
+  // leave a half-built database (e.g. a table created without its columns).
   const schema = fs.readFileSync(resolveSchemaPath(), 'utf8');
-  db.exec(schema);
+  db.exec('BEGIN');
+  try {
+    db.exec(schema);
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
   seed(db);
   db._dbPath = dbPath;
   return db;

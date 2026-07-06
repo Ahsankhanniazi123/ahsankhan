@@ -17,6 +17,7 @@ asarUnpack:
 
 npmRebuild: true
 
+# Icons: electron-builder auto-generates .icns/.ico from assets/icon.png (buildResources)
 mac:
   category: public.app-category.medical
   target:
@@ -24,7 +25,6 @@ mac:
       arch:
         - x64
         - arm64
-  icon: assets/icon.icns
   hardenedRuntime: false
 
 dmg:
@@ -35,7 +35,6 @@ win:
     - target: nsis
       arch:
         - x64
-  icon: assets/icon.ico
 
 nsis:
   oneClick: false

@@ -144,7 +144,7 @@ export default function Dashboard() {
   return (
     <div className="space-y-5">
       {/* KPI strip */}
-      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
+      <div className="grid grid-cols-2 md:grid-cols-3 2xl:grid-cols-6 gap-4">
         <StatCard icon={Banknote} color="green" label="Today's Revenue" value={money0(kpis.todayRevenue)}
           sub={trend != null && (
             <span className={`inline-flex items-center gap-1 ${trend >= 0 ? 'text-green-600' : 'text-red-500'}`}>

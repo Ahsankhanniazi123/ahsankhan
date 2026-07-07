@@ -93,9 +93,21 @@ module.exports = function salesRoutes(db) {
         discountTotal += lineDiscount;
         lines.push({ med, qty, disc });
       }
-      const net = Math.round((gross - discountTotal) * 100) / 100;
       gross = Math.round(gross * 100) / 100;
       discountTotal = Math.round(discountTotal * 100) / 100;
+
+      // Taxes: three per-invoice percentages set at checkout, applied to the taxable amount
+      // (gross − discount). Net Total = taxable + taxes.
+      const clampPct = (v) => Math.min(100, Math.max(0, Number(v) || 0));
+      const salesTaxPct = clampPct(req.body.sales_tax_percent);
+      const furtherTaxPct = clampPct(req.body.further_tax_percent);
+      const awhTaxPct = clampPct(req.body.awh_tax_percent);
+      const taxable = Math.round((gross - discountTotal) * 100) / 100;
+      const salesTaxAmount = Math.round(taxable * salesTaxPct) / 100;
+      const furtherTaxAmount = Math.round(taxable * furtherTaxPct) / 100;
+      const awhTaxAmount = Math.round(taxable * awhTaxPct) / 100;
+      const taxTotal = Math.round((salesTaxAmount + furtherTaxAmount + awhTaxAmount) * 100) / 100;
+      const net = Math.round((taxable + taxTotal) * 100) / 100;
 
       // Ledger payment: block if balance + credit limit can't cover the sale
       if (payment_method === 'ledger') {
@@ -114,12 +126,19 @@ module.exports = function salesRoutes(db) {
       const checkout = db.transaction(() => {
         const saleInfo = db
           .prepare(
-            `INSERT INTO sales (invoice_no, customer_id, customer_name, gross_amount, discount_amount, net_amount, payment_method, remarks, created_by)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            `INSERT INTO sales
+               (invoice_no, customer_id, customer_name, gross_amount, discount_amount,
+                sales_tax_percent, further_tax_percent, awh_tax_percent,
+                sales_tax_amount, further_tax_amount, awh_tax_amount, tax_total,
+                net_amount, payment_method, remarks, created_by)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
           )
           .run(
             invoiceNo, customer ? customer.id : null, customer ? customer.name : 'Walk-in Customer',
-            gross, discountTotal, net, payment_method, remarks || null, req.user.username
+            gross, discountTotal,
+            salesTaxPct, furtherTaxPct, awhTaxPct,
+            salesTaxAmount, furtherTaxAmount, awhTaxAmount, taxTotal,
+            net, payment_method, remarks || null, req.user.username
           );
         saleId = saleInfo.lastInsertRowid;
 

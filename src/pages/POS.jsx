@@ -31,12 +31,27 @@ export default function POS() {
   const [remarks, setRemarks] = useState('');
   const [busy, setBusy] = useState(false);
   const [printSale, setPrintSale] = useState(null);
+  // Per-invoice tax percentages (Sales Tax / Further Tax / AWH Tax), adjustable at checkout
+  const [taxes, setTaxes] = useState({ sales: '0', further: '0', awh: '0' });
   // Parked (held) sales survive app restarts via localStorage
   const [parked, setParked] = useState(() => {
     try { return JSON.parse(localStorage.getItem('medpos-parked') || '[]'); } catch { return []; }
   });
   const searchRef = useRef(null);
   const debounceRef = useRef(null);
+  const taxDefaultsApplied = useRef(false);
+
+  // Pre-fill the tax boxes from the pharmacy's configured defaults, once settings load
+  useEffect(() => {
+    if (!taxDefaultsApplied.current && settings && Object.keys(settings).length) {
+      taxDefaultsApplied.current = true;
+      setTaxes({
+        sales: settings.default_sales_tax ?? '0',
+        further: settings.default_further_tax ?? '0',
+        awh: settings.default_awh_tax ?? '0'
+      });
+    }
+  }, [settings]);
 
   const persistParked = useCallback((list) => {
     setParked(list);
@@ -103,7 +118,12 @@ export default function POS() {
   const removeLine = (id) => setCart((c) => c.filter((l) => l.medicine.id !== id));
   const clearCart = useCallback(() => {
     setCart([]); setCustomer(null); setCustomerQuery(''); setRemarks(''); setPayment('cash');
-  }, []);
+    setTaxes({
+      sales: settings.default_sales_tax ?? '0',
+      further: settings.default_further_tax ?? '0',
+      awh: settings.default_awh_tax ?? '0'
+    });
+  }, [settings]);
 
   const parkSale = useCallback(() => {
     if (cart.length === 0) { toast.error('Nothing to park — cart is empty'); return; }
@@ -113,12 +133,12 @@ export default function POS() {
         id: Date.now(),
         time: new Date().toISOString(),
         label: customer ? customer.name : 'Walk-in',
-        cart, customer, payment, remarks
+        cart, customer, payment, remarks, taxes
       }
     ]);
     clearCart();
     toast.success('Sale parked — resume it anytime from the Parked list');
-  }, [cart, customer, payment, remarks, parked, persistParked, clearCart, toast]);
+  }, [cart, customer, payment, remarks, taxes, parked, persistParked, clearCart, toast]);
 
   const resumeSale = (p) => {
     if (cart.length > 0) { toast.error('Finish or park the current cart first'); return; }
@@ -126,12 +146,18 @@ export default function POS() {
     setCustomer(p.customer);
     setPayment(p.payment || 'cash');
     setRemarks(p.remarks || '');
+    setTaxes(p.taxes || { sales: '0', further: '0', awh: '0' });
     persistParked(parked.filter((x) => x.id !== p.id));
   };
 
   const gross = cart.reduce((a, l) => a + l.medicine.trade_price * l.quantity, 0);
   const discount = cart.reduce((a, l) => a + (l.medicine.trade_price * l.quantity * (l.discount_percent || 0)) / 100, 0);
-  const net = gross - discount;
+  const taxable = gross - discount;
+  const salesTax = (taxable * (Number(taxes.sales) || 0)) / 100;
+  const furtherTax = (taxable * (Number(taxes.further) || 0)) / 100;
+  const awhTax = (taxable * (Number(taxes.awh) || 0)) / 100;
+  const taxTotal = salesTax + furtherTax + awhTax;
+  const net = taxable + taxTotal;
 
   const ledgerHeadroom = customer ? customer.balance + (customer.credit_limit || 0) : 0;
   const ledgerBlocked = payment === 'ledger' && (!customer || net > ledgerHeadroom);
@@ -150,7 +176,10 @@ export default function POS() {
         items: cart.map((l) => ({ medicine_id: l.medicine.id, quantity: l.quantity, discount_percent: l.discount_percent || 0 })),
         customer_id: customer?.id || null,
         payment_method: payment,
-        remarks
+        remarks,
+        sales_tax_percent: Number(taxes.sales) || 0,
+        further_tax_percent: Number(taxes.further) || 0,
+        awh_tax_percent: Number(taxes.awh) || 0
       }));
       toast.success(`Sale ${sale.invoice_no} completed`);
       setPrintSale(sale);
@@ -160,7 +189,7 @@ export default function POS() {
     } finally {
       setBusy(false);
     }
-  }, [canWrite, cart, payment, customer, remarks, ledgerBlocked, toast, clearCart]);
+  }, [canWrite, cart, payment, customer, remarks, taxes, ledgerBlocked, toast, clearCart]);
 
   // Keyboard shortcuts: F3 search, F6 park, F10 checkout, ESC clear cart
   useEffect(() => {
@@ -350,6 +379,24 @@ export default function POS() {
           <div className="card p-4 space-y-2">
             <div className="flex justify-between text-sm text-slate-600"><span>Gross Amount</span><span>{money(gross)}</span></div>
             <div className="flex justify-between text-sm text-slate-600"><span>Total Discount</span><span className="text-red-500">− {money(discount)}</span></div>
+
+            {/* Adjustable per-invoice taxes */}
+            <div className="pt-1">
+              <label className="label">Taxes (%)</label>
+              <div className="grid grid-cols-3 gap-2">
+                {[['sales', 'Sales Tax'], ['further', 'Fur. Tax'], ['awh', 'AWH Tax']].map(([key, label]) => (
+                  <div key={key}>
+                    <div className="text-[10px] text-slate-400 mb-0.5">{label}</div>
+                    <input type="number" min="0" max="100" step="0.01" className="input !py-1 text-center"
+                      value={taxes[key]} onChange={(e) => setTaxes({ ...taxes, [key]: e.target.value })} />
+                  </div>
+                ))}
+              </div>
+            </div>
+            {salesTax > 0 && <div className="flex justify-between text-sm text-slate-600"><span>Sales Tax ({num(taxes.sales)}%)</span><span>+ {money(salesTax)}</span></div>}
+            {furtherTax > 0 && <div className="flex justify-between text-sm text-slate-600"><span>Further Tax ({num(taxes.further)}%)</span><span>+ {money(furtherTax)}</span></div>}
+            {awhTax > 0 && <div className="flex justify-between text-sm text-slate-600"><span>AWH Tax ({num(taxes.awh)}%)</span><span>+ {money(awhTax)}</span></div>}
+
             <div className="flex justify-between text-base font-bold text-slate-800 border-t border-slate-100 pt-2">
               <span>Net Amount</span><span>{money(net)}</span>
             </div>

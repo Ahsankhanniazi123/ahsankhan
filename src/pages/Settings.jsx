@@ -82,6 +82,43 @@ export default function Settings() {
         </div>
       </div>
 
+      {/* Invoice: taxes, bank details and signatory — all printed on the sale invoice */}
+      <div className="card p-5">
+        <h3 className="text-sm font-semibold text-slate-700 mb-1">Invoice — Taxes, Bank &amp; Signature</h3>
+        <p className="text-xs text-slate-400 mb-4">These appear on the printed sale invoice. Tax percentages set here only pre-fill the POS — each invoice's taxes stay adjustable at checkout.</p>
+
+        <div className="mb-4">
+          <h4 className="text-xs font-semibold text-slate-500 uppercase mb-2">Default tax rates</h4>
+          <div className="grid grid-cols-3 gap-4">
+            {[['default_sales_tax', 'Sales Tax %'], ['default_further_tax', 'Further Tax %'], ['default_awh_tax', 'AWH Tax %']].map(([key, label]) => (
+              <div key={key}>
+                <label className="label">{label}</label>
+                <input type="number" min="0" max="100" step="0.01" className="input" value={form[key] ?? ''} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="mb-4">
+          <h4 className="text-xs font-semibold text-slate-500 uppercase mb-2">Bank details</h4>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {[['bank_name', 'Bank name'], ['bank_account_title', 'Account title'], ['bank_account_no', 'Account number'], ['bank_iban', 'IBAN'], ['bank_branch', 'Branch']].map(([key, label]) => (
+              <div key={key}>
+                <label className="label">{label}</label>
+                <input className="input" value={form[key] ?? ''} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="mb-4">
+          <label className="label">Signatory (printed as “FOR …” above the signature line)</label>
+          <input className="input" placeholder="Defaults to the pharmacy name" value={form.invoice_signatory ?? ''} onChange={(e) => setForm({ ...form, invoice_signatory: e.target.value })} />
+        </div>
+
+        <button className="btn-primary" onClick={save} disabled={busy}><Save size={15} /> {busy ? 'Saving…' : 'Save Settings'}</button>
+      </div>
+
       <BackupCard toast={toast} form={form} setForm={setForm} reload={reload} />
 
       <ChangePasswordModal open={pwOpen} onClose={() => setPwOpen(false)} changePassword={changePassword} toast={toast} />

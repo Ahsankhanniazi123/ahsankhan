@@ -35,9 +35,27 @@ function initDb(dataDir) {
     throw err;
   }
   seed(db);
+  ensureColumns(db);
   ensureSettings(db);
   db._dbPath = dbPath;
   return db;
+}
+
+// Columns added after v1 — ALTER TABLE only where missing, so existing databases upgrade in place.
+function ensureColumns(db) {
+  const salesTaxCols = {
+    sales_tax_percent: 'REAL NOT NULL DEFAULT 0',
+    further_tax_percent: 'REAL NOT NULL DEFAULT 0',
+    awh_tax_percent: 'REAL NOT NULL DEFAULT 0',
+    sales_tax_amount: 'REAL NOT NULL DEFAULT 0',
+    further_tax_amount: 'REAL NOT NULL DEFAULT 0',
+    awh_tax_amount: 'REAL NOT NULL DEFAULT 0',
+    tax_total: 'REAL NOT NULL DEFAULT 0'
+  };
+  const existing = new Set(db.prepare('PRAGMA table_info(sales)').all().map((c) => c.name));
+  for (const [col, def] of Object.entries(salesTaxCols)) {
+    if (!existing.has(col)) db.exec(`ALTER TABLE sales ADD COLUMN ${col} ${def}`);
+  }
 }
 
 // Settings added after v1 — INSERT OR IGNORE so existing installations pick them up on upgrade
@@ -45,7 +63,19 @@ function ensureSettings(db) {
   const added = {
     near_expiry_days: '60',       // batches expiring within N days count as "near expiry" at POS
     near_expiry_discount: '0',    // % auto-discount applied to near-expiry batches at POS (0 = off)
-    backup_extra_dir: ''          // extra backup destination: USB drive or a cloud-synced folder
+    backup_extra_dir: '',         // extra backup destination: USB drive or a cloud-synced folder
+    // Invoice tax defaults (per-invoice values are still adjustable at checkout)
+    default_sales_tax: '0',
+    default_further_tax: '0',
+    default_awh_tax: '0',
+    // Bank details printed on the invoice
+    bank_name: '',
+    bank_account_title: '',
+    bank_account_no: '',
+    bank_iban: '',
+    bank_branch: '',
+    // Name printed on the invoice signature line (falls back to the pharmacy name)
+    invoice_signatory: ''
   };
   const ins = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
   for (const [k, v] of Object.entries(added)) ins.run(k, v);

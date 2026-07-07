@@ -8,7 +8,10 @@ const { logActivity } = require('../helpers/logger');
 const EDITABLE_KEYS = [
   'pharmacy_name', 'address_line1', 'address_line2', 'cell_no', 'ntn', 'dsl_no', 'owner_name',
   'invoice_prefix', 'tax_percent', 'low_stock_threshold', 'currency', 'logo_path',
-  'near_expiry_days', 'near_expiry_discount', 'backup_extra_dir'
+  'near_expiry_days', 'near_expiry_discount', 'backup_extra_dir',
+  'default_sales_tax', 'default_further_tax', 'default_awh_tax',
+  'bank_name', 'bank_account_title', 'bank_account_no', 'bank_iban', 'bank_branch',
+  'invoice_signatory'
 ];
 
 module.exports = function settingsRoutes(db, { filesDir }) {

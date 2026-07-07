@@ -250,7 +250,13 @@ module.exports = function salesRoutes(db) {
       )
       .get(id);
     if (!sale) return null;
-    sale.items = db.prepare('SELECT * FROM sale_items WHERE sale_id = ? ORDER BY id').all(id);
+    sale.items = db
+      .prepare(
+        `SELECT i.*, COALESCE((SELECT SUM(ri.quantity) FROM sale_return_items ri WHERE ri.sale_item_id = i.id), 0) AS returned_qty
+         FROM sale_items i WHERE i.sale_id = ? ORDER BY i.id`
+      )
+      .all(id);
+    sale.returns = db.prepare('SELECT * FROM sale_returns WHERE sale_id = ? ORDER BY id').all(id);
     return sale;
   }
 

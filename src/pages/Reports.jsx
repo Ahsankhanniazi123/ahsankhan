@@ -9,6 +9,8 @@ const REPORTS = [
   { id: 'daily', label: 'Daily Sales' },
   { id: 'monthly', label: 'Monthly Summary' },
   { id: 'best', label: 'Top 10 Best Sellers' },
+  { id: 'profit', label: 'Profit & Margin' },
+  { id: 'dead', label: 'Dead Stock' },
   { id: 'valuation', label: 'Stock Valuation' },
   { id: 'expiry', label: 'Expiry Report' },
   { id: 'supplier', label: 'Supplier Purchases' }
@@ -29,6 +31,8 @@ export default function Reports() {
       {report === 'daily' && <DailySales />}
       {report === 'monthly' && <MonthlySummary />}
       {report === 'best' && <BestSellers />}
+      {report === 'profit' && <ProfitReport />}
+      {report === 'dead' && <DeadStock />}
       {report === 'valuation' && <StockValuation />}
       {report === 'expiry' && <ExpiryReport />}
       {report === 'supplier' && <SupplierPurchases />}
@@ -162,6 +166,88 @@ function BestSellers() {
               </td>
               <td className="font-semibold">{num(r.total_qty)}</td>
               <td className="text-right">{money(r.total_value)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </ReportShell>
+  );
+}
+
+function ProfitReport() {
+  const toast = useToast();
+  const monthStart = `${thisMonth()}-01`;
+  const [from, setFrom] = useState(monthStart);
+  const [to, setTo] = useState(today());
+  const [data, setData] = useState(null);
+  useEffect(() => {
+    call(api.get('/reports/profit', { params: { from, to } })).then(setData).catch((e) => toast.error(e.message));
+  }, [from, to]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!data) return null;
+  return (
+    <ReportShell title={`Profit & Margin — ${fmtDate(data.from)} to ${fmtDate(data.to)}`}
+      controls={<>
+        <div><label className="label">From</label><input type="date" className="input" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
+        <div><label className="label">To</label><input type="date" className="input" value={to} onChange={(e) => setTo(e.target.value)} /></div>
+      </>}>
+      <div className="grid grid-cols-4 gap-3 mb-4 text-center">
+        {[['Revenue', money(data.totals.revenue)], ['Cost of Goods', money(data.totals.cost)],
+          ['Profit', money(data.totals.profit)], ['Margin', `${data.totals.margin}%`]].map(([l, v]) => (
+          <div key={l} className="bg-slate-50 rounded-lg py-3"><div className="text-lg font-bold text-slate-700">{v}</div><div className="text-xs text-slate-400">{l}</div></div>
+        ))}
+      </div>
+      <p className="text-xs text-slate-400 mb-3">
+        Cost basis is each batch's actual purchase price; returns in the period are deducted from both revenue and cost.
+      </p>
+      <table className="w-full text-sm">
+        <thead><tr><Th>Medicine</Th><Th right>Qty</Th><Th right>Revenue</Th><Th right>Cost</Th><Th right>Profit</Th><Th right>Margin</Th></tr></thead>
+        <tbody>
+          {data.rows.length === 0 && <tr><td colSpan={6} className="text-center py-8 text-slate-400">No sales in this range</td></tr>}
+          {data.rows.map((r) => (
+            <tr key={r.medicine_id} className="border-b border-slate-50">
+              <td className="py-2">
+                <div className="font-medium text-slate-700">{r.medicine_name}</div>
+                <div className="text-xs text-slate-400">{r.manufacturer}</div>
+              </td>
+              <td className="text-right">{num(r.qty)}</td>
+              <td className="text-right">{money(r.revenue)}</td>
+              <td className="text-right">{money(r.cost)}</td>
+              <td className={`text-right font-semibold ${r.profit >= 0 ? 'text-green-600' : 'text-red-500'}`}>{money(r.profit)}</td>
+              <td className={`text-right ${r.margin >= 0 ? 'text-slate-600' : 'text-red-500'}`}>{r.margin}%</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </ReportShell>
+  );
+}
+
+function DeadStock() {
+  const toast = useToast();
+  const [days, setDays] = useState('60');
+  const [data, setData] = useState(null);
+  useEffect(() => {
+    call(api.get('/reports/dead-stock', { params: { days } })).then(setData).catch((e) => toast.error(e.message));
+  }, [days]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!data) return null;
+  return (
+    <ReportShell title={`Dead Stock — no sales in the last ${data.days} days`}
+      controls={<div><label className="label">No sales for (days)</label>
+        <select className="input !w-32" value={days} onChange={(e) => setDays(e.target.value)}>
+          {['30', '60', '90', '180'].map((d) => <option key={d} value={d}>{d} days</option>)}
+        </select></div>}>
+      <div className="text-right text-sm mb-3">Capital tied up: <b className="text-lg text-red-500">{money(data.totalValue)}</b></div>
+      <table className="w-full text-sm">
+        <thead><tr><Th>Medicine</Th><Th>Manufacturer</Th><Th right>In Stock</Th><Th right>Value at Cost</Th><Th>Last Sold</Th></tr></thead>
+        <tbody>
+          {data.rows.length === 0 && <tr><td colSpan={5} className="text-center py-8 text-slate-400">Nothing is sitting dead — good buying!</td></tr>}
+          {data.rows.map((r) => (
+            <tr key={r.id} className="border-b border-slate-50">
+              <td className="py-2 font-medium text-slate-700">{r.name}</td>
+              <td>{r.manufacturer}</td>
+              <td className="text-right">{num(r.stock_qty)}</td>
+              <td className="text-right font-medium">{money(r.stock_value)}</td>
+              <td className={r.last_sold ? 'text-slate-500' : 'text-red-500'}>{r.last_sold ? fmtDateTime(r.last_sold) : 'Never sold'}</td>
             </tr>
           ))}
         </tbody>

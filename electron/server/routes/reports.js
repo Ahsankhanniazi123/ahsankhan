@@ -123,6 +123,87 @@ module.exports = function reportsRoutes(db) {
     }
   });
 
+  // GET /api/reports/profit?from=&to= — true profit per medicine (batch cost basis, returns deducted)
+  router.get('/profit', requireModule('reports'), (req, res) => {
+    try {
+      const from = req.query.from || '1970-01-01';
+      const to = req.query.to || '2999-12-31';
+      const sold = db
+        .prepare(
+          `SELECT i.medicine_id, i.medicine_name, m.manufacturer,
+                  SUM(i.quantity) AS qty, SUM(i.total) AS revenue,
+                  SUM(i.quantity * COALESCE(st.purchase_price, 0)) AS cost
+           FROM sale_items i
+           JOIN sales s ON s.id = i.sale_id AND s.is_deleted = 0
+           LEFT JOIN stock st ON st.id = i.stock_id
+           LEFT JOIN medicines m ON m.id = i.medicine_id
+           WHERE date(s.created_at) >= ? AND date(s.created_at) <= ?
+           GROUP BY i.medicine_id`
+        )
+        .all(from, to);
+      const returned = db
+        .prepare(
+          `SELECT ri.medicine_id, SUM(ri.quantity) AS qty, SUM(ri.total) AS refund,
+                  SUM(ri.quantity * COALESCE(st.purchase_price, 0)) AS cost_back
+           FROM sale_return_items ri
+           JOIN sale_returns r ON r.id = ri.return_id
+           LEFT JOIN stock st ON st.id = ri.stock_id
+           WHERE date(r.created_at) >= ? AND date(r.created_at) <= ?
+           GROUP BY ri.medicine_id`
+        )
+        .all(from, to);
+      const retMap = new Map(returned.map((r) => [r.medicine_id, r]));
+      const rows = sold
+        .map((s) => {
+          const r = retMap.get(s.medicine_id) || { qty: 0, refund: 0, cost_back: 0 };
+          const revenue = Math.round((s.revenue - r.refund) * 100) / 100;
+          const cost = Math.round((s.cost - r.cost_back) * 100) / 100;
+          const profit = Math.round((revenue - cost) * 100) / 100;
+          return {
+            medicine_id: s.medicine_id, medicine_name: s.medicine_name, manufacturer: s.manufacturer,
+            qty: s.qty - r.qty, revenue, cost, profit,
+            margin: revenue > 0 ? Math.round((profit / revenue) * 1000) / 10 : 0
+          };
+        })
+        .filter((r) => r.qty > 0 || r.revenue !== 0)
+        .sort((a, b) => b.profit - a.profit);
+      const totals = rows.reduce(
+        (a, r) => ({ revenue: a.revenue + r.revenue, cost: a.cost + r.cost, profit: a.profit + r.profit }),
+        { revenue: 0, cost: 0, profit: 0 }
+      );
+      totals.margin = totals.revenue > 0 ? Math.round((totals.profit / totals.revenue) * 1000) / 10 : 0;
+      res.json({ success: true, data: { from, to, rows, totals } });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // GET /api/reports/dead-stock?days=60 — stocked medicines with no sales in N days
+  router.get('/dead-stock', requireModule('reports'), (req, res) => {
+    try {
+      const days = Math.max(7, parseInt(req.query.days, 10) || 60);
+      const rows = db
+        .prepare(
+          `SELECT * FROM (
+             SELECT m.id, m.name, m.manufacturer, m.unit,
+                    COALESCE((SELECT SUM(s.quantity) FROM stock s WHERE s.medicine_id = m.id), 0) AS stock_qty,
+                    COALESCE((SELECT SUM(s.quantity * s.purchase_price) FROM stock s WHERE s.medicine_id = m.id), 0) AS stock_value,
+                    (SELECT MAX(sa.created_at) FROM sale_items i
+                     JOIN sales sa ON sa.id = i.sale_id AND sa.is_deleted = 0
+                     WHERE i.medicine_id = m.id) AS last_sold
+             FROM medicines m WHERE m.is_active = 1
+           ) WHERE stock_qty > 0
+             AND (last_sold IS NULL OR last_sold < datetime('now', 'localtime', ?))
+           ORDER BY stock_value DESC`
+        )
+        .all(`-${days} days`);
+      const totalValue = rows.reduce((a, r) => a + r.stock_value, 0);
+      res.json({ success: true, data: { days, rows, totalValue } });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
   // GET /api/reports/supplier-purchases?supplier_id=&from=&to=
   router.get('/supplier-purchases', requireModule('reports'), (req, res) => {
     try {

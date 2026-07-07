@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react';
-import { Save, Upload, KeyRound } from 'lucide-react';
+import { useState, useEffect, useCallback } from 'react';
+import { Save, Upload, KeyRound, HardDriveDownload, DatabaseBackup, XCircle } from 'lucide-react';
 import { api, call, getApiBase, getToken } from '../api';
 import { useToast } from '../hooks/useToast';
 import { useAuth } from '../hooks/useAuth';
@@ -17,7 +17,9 @@ const FIELDS = [
   ['invoice_prefix', 'Invoice prefix'],
   ['tax_percent', 'Tax percentage'],
   ['low_stock_threshold', 'Low stock threshold'],
-  ['currency', 'Currency symbol']
+  ['currency', 'Currency symbol'],
+  ['near_expiry_days', 'Near-expiry window (days)'],
+  ['near_expiry_discount', 'Near-expiry auto discount % (0 = off)']
 ];
 
 export default function Settings() {
@@ -80,7 +82,96 @@ export default function Settings() {
         </div>
       </div>
 
+      <BackupCard toast={toast} form={form} setForm={setForm} reload={reload} />
+
       <ChangePasswordModal open={pwOpen} onClose={() => setPwOpen(false)} changePassword={changePassword} toast={toast} />
+    </div>
+  );
+}
+
+function BackupCard({ toast, form, setForm, reload }) {
+  const [status, setStatus] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  const loadStatus = useCallback(() => {
+    call(api.get('/backup/status')).then(setStatus).catch(() => {});
+  }, []);
+  useEffect(() => { loadStatus(); }, [loadStatus]);
+
+  const backupNow = async () => {
+    setBusy(true);
+    try {
+      // Persist the folder first so the backup uses what's in the box
+      await call(api.put('/settings', { backup_extra_dir: form.backup_extra_dir ?? '' }));
+      const res = await call(api.post('/backup/run'));
+      res.errors.forEach((e) => toast.error(e));
+      if (res.written.length) toast.success(`Backup written to ${res.written.length} location${res.written.length > 1 ? 's' : ''}`);
+      reload(); loadStatus();
+    } catch (err) { toast.error(err.message); } finally { setBusy(false); }
+  };
+
+  const uploadRestore = async (file) => {
+    if (!file) return;
+    const fd = new FormData();
+    fd.append('backup', file);
+    try {
+      await call(api.post('/backup/restore', fd));
+      toast.success('Restore staged — restart MedPOS to apply it');
+      loadStatus();
+    } catch (err) { toast.error(err.message); }
+  };
+
+  const cancelRestore = async () => {
+    try {
+      await call(api.delete('/backup/restore'));
+      toast.info('Staged restore cancelled');
+      loadStatus();
+    } catch (err) { toast.error(err.message); }
+  };
+
+  return (
+    <div className="card p-5">
+      <h3 className="text-sm font-semibold text-slate-700 mb-1">Backups</h3>
+      <p className="text-xs text-slate-400 mb-4">
+        A daily backup is written automatically to <b>{status?.primaryDir || 'Desktop/MedPOS_Backup'}</b> on every launch
+        (last 30 kept). Add a second folder below — a USB drive, or a cloud-synced folder like iCloud Drive,
+        Google Drive or Dropbox — to keep an off-machine copy too.
+      </p>
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="flex-1 min-w-[280px]">
+          <label className="label">Extra backup folder (USB / cloud-synced)</label>
+          <input className="input" placeholder="e.g. /Volumes/USB-DRIVE  or  ~/Library/Mobile Documents/…"
+            value={form.backup_extra_dir ?? ''} onChange={(e) => setForm({ ...form, backup_extra_dir: e.target.value })} />
+        </div>
+        <button className="btn-primary" onClick={backupNow} disabled={busy}>
+          <HardDriveDownload size={15} /> {busy ? 'Backing up…' : 'Backup Now'}
+        </button>
+      </div>
+      {status && (status.primaryBackups.length > 0 || status.extraBackups.length > 0) && (
+        <div className="text-xs text-slate-400 mt-2">
+          Recent: {status.primaryBackups.slice(0, 3).join(', ')}
+          {status.extraBackups.length > 0 && ` · extra folder: ${status.extraBackups.slice(0, 2).join(', ')}`}
+        </div>
+      )}
+
+      <div className="border-t border-slate-100 mt-4 pt-4">
+        <h4 className="text-sm font-semibold text-slate-700 mb-1">Restore from backup</h4>
+        {status?.restorePending ? (
+          <div className="flex items-center gap-3 bg-amber-50 rounded-lg px-4 py-3 text-sm text-amber-700">
+            A restore is staged and will replace the current database the next time MedPOS starts.
+            The current data is kept as a safety copy.
+            <button className="btn-secondary !py-1 ml-auto" onClick={cancelRestore}><XCircle size={14} /> Cancel restore</button>
+          </div>
+        ) : (
+          <div className="flex items-center gap-3">
+            <label className="btn-secondary cursor-pointer">
+              <DatabaseBackup size={15} /> Choose backup file (.db)
+              <input type="file" className="hidden" accept=".db" onChange={(e) => { uploadRestore(e.target.files?.[0]); e.target.value = ''; }} />
+            </label>
+            <span className="text-xs text-slate-400">Applied on next launch — the current database is kept as a safety copy.</span>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

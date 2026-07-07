@@ -50,6 +50,38 @@ module.exports = function purchasesRoutes(db) {
     }
   });
 
+  // GET /api/purchases/reorder-suggestions — medicines below threshold, sized by 30-day sales velocity
+  router.get('/reorder-suggestions', requireModule('purchases'), (req, res) => {
+    try {
+      const threshold = Number(db.prepare("SELECT value FROM settings WHERE key = 'low_stock_threshold'").get()?.value) || 10;
+      const rows = db
+        .prepare(
+          `SELECT * FROM (
+             SELECT m.id AS medicine_id, m.name, m.manufacturer, m.unit, m.trade_price,
+                    COALESCE(m.low_stock_threshold, ?) AS threshold,
+                    COALESCE((SELECT SUM(s.quantity) FROM stock s WHERE s.medicine_id = m.id), 0) AS stock_qty,
+                    COALESCE((SELECT SUM(i.quantity) FROM sale_items i
+                              JOIN sales sa ON sa.id = i.sale_id AND sa.is_deleted = 0
+                              WHERE i.medicine_id = m.id AND sa.created_at >= datetime('now', 'localtime', '-30 days')), 0) AS sold_30d,
+                    (SELECT s.supplier_id FROM stock s WHERE s.medicine_id = m.id AND s.supplier_id IS NOT NULL ORDER BY s.id DESC LIMIT 1) AS last_supplier_id,
+                    (SELECT sp.name FROM stock s JOIN suppliers sp ON sp.id = s.supplier_id
+                     WHERE s.medicine_id = m.id AND s.supplier_id IS NOT NULL ORDER BY s.id DESC LIMIT 1) AS last_supplier_name,
+                    (SELECT s.purchase_price FROM stock s WHERE s.medicine_id = m.id ORDER BY s.id DESC LIMIT 1) AS last_price
+             FROM medicines m WHERE m.is_active = 1
+           ) WHERE stock_qty < threshold
+           ORDER BY stock_qty ASC`
+        )
+        .all(threshold);
+      // Cover ~30 days of demand plus a safety buffer of twice the threshold
+      rows.forEach((r) => {
+        r.suggested_qty = Math.max(1, Math.max(r.threshold * 2, r.sold_30d) - r.stock_qty);
+      });
+      res.json({ success: true, data: rows });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
   router.get('/:id', requireModule('purchases'), (req, res) => {
     try {
       const purchase = getPurchaseWithItems(req.params.id);

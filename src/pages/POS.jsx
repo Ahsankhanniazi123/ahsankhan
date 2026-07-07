@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { Search, X, Printer, Banknote, CreditCard, Clock, BookOpen, UserRound } from 'lucide-react';
+import { Search, X, Printer, Banknote, CreditCard, Clock, BookOpen, UserRound, PauseCircle, PlayCircle, Trash2 } from 'lucide-react';
 import { api, call } from '../api';
 import { useToast } from '../hooks/useToast';
 import { useCanWrite } from '../hooks/usePermission';
@@ -31,8 +31,17 @@ export default function POS() {
   const [remarks, setRemarks] = useState('');
   const [busy, setBusy] = useState(false);
   const [printSale, setPrintSale] = useState(null);
+  // Parked (held) sales survive app restarts via localStorage
+  const [parked, setParked] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('medpos-parked') || '[]'); } catch { return []; }
+  });
   const searchRef = useRef(null);
   const debounceRef = useRef(null);
+
+  const persistParked = useCallback((list) => {
+    setParked(list);
+    localStorage.setItem('medpos-parked', JSON.stringify(list));
+  }, []);
 
   // Debounced live medicine search (200ms)
   useEffect(() => {
@@ -61,6 +70,17 @@ export default function POS() {
       toast.error(`${med.name} is out of stock`);
       return;
     }
+    // Auto-discount near-expiry batches (configured in Settings; 0% = off)
+    const windowDays = Number(settings.near_expiry_days) || 0;
+    const autoDisc = Number(settings.near_expiry_discount) || 0;
+    let discount = 0;
+    if (autoDisc > 0 && windowDays > 0 && med.fifo_expiry) {
+      const daysLeft = Math.ceil((new Date(med.fifo_expiry) - new Date()) / 86400000);
+      if (daysLeft >= 0 && daysLeft <= windowDays) {
+        discount = autoDisc;
+        toast.info(`${med.name}: batch expires in ${daysLeft}d — ${autoDisc}% near-expiry discount applied`);
+      }
+    }
     setCart((c) => {
       const existing = c.find((l) => l.medicine.id === med.id);
       if (existing) {
@@ -70,12 +90,12 @@ export default function POS() {
         }
         return c.map((l) => (l.medicine.id === med.id ? { ...l, quantity: l.quantity + 1 } : l));
       }
-      return [...c, { medicine: med, quantity: 1, discount_percent: 0 }];
+      return [...c, { medicine: med, quantity: 1, discount_percent: discount }];
     });
     setQuery('');
     setResults([]);
     searchRef.current?.focus();
-  }, [toast]);
+  }, [toast, settings]);
 
   const updateLine = (id, patch) => {
     setCart((c) => c.map((l) => (l.medicine.id === id ? { ...l, ...patch } : l)));
@@ -84,6 +104,30 @@ export default function POS() {
   const clearCart = useCallback(() => {
     setCart([]); setCustomer(null); setCustomerQuery(''); setRemarks(''); setPayment('cash');
   }, []);
+
+  const parkSale = useCallback(() => {
+    if (cart.length === 0) { toast.error('Nothing to park — cart is empty'); return; }
+    persistParked([
+      ...parked,
+      {
+        id: Date.now(),
+        time: new Date().toISOString(),
+        label: customer ? customer.name : 'Walk-in',
+        cart, customer, payment, remarks
+      }
+    ]);
+    clearCart();
+    toast.success('Sale parked — resume it anytime from the Parked list');
+  }, [cart, customer, payment, remarks, parked, persistParked, clearCart, toast]);
+
+  const resumeSale = (p) => {
+    if (cart.length > 0) { toast.error('Finish or park the current cart first'); return; }
+    setCart(p.cart);
+    setCustomer(p.customer);
+    setPayment(p.payment || 'cash');
+    setRemarks(p.remarks || '');
+    persistParked(parked.filter((x) => x.id !== p.id));
+  };
 
   const gross = cart.reduce((a, l) => a + l.medicine.trade_price * l.quantity, 0);
   const discount = cart.reduce((a, l) => a + (l.medicine.trade_price * l.quantity * (l.discount_percent || 0)) / 100, 0);
@@ -118,10 +162,11 @@ export default function POS() {
     }
   }, [canWrite, cart, payment, customer, remarks, ledgerBlocked, toast, clearCart]);
 
-  // Keyboard shortcuts: F3 search, F10 checkout, ESC clear cart
+  // Keyboard shortcuts: F3 search, F6 park, F10 checkout, ESC clear cart
   useEffect(() => {
     const onKey = (e) => {
       if (e.key === 'F3') { e.preventDefault(); searchRef.current?.focus(); }
+      else if (e.key === 'F6') { e.preventDefault(); parkSale(); }
       else if (e.key === 'F10') { e.preventDefault(); checkout(); }
       else if (e.key === 'Escape' && !printSale) {
         if (results.length) { setQuery(''); setResults([]); }
@@ -130,7 +175,7 @@ export default function POS() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [checkout, clearCart, cart.length, results.length, printSale]);
+  }, [checkout, clearCart, parkSale, cart.length, results.length, printSale]);
 
   const onSearchKey = (e) => {
     if (!results.length) return;
@@ -312,8 +357,38 @@ export default function POS() {
             <button className="btn-primary w-full !py-3 text-base" disabled={busy || cart.length === 0 || !canWrite} onClick={checkout}>
               {busy ? 'Processing…' : `Checkout (F10) — ${money(net)}`}
             </button>
-            {cart.length > 0 && <button className="btn-ghost w-full" onClick={clearCart}>Clear cart (ESC)</button>}
+            <div className="flex gap-2">
+              {cart.length > 0 && (
+                <button className="btn-secondary flex-1" onClick={parkSale}><PauseCircle size={15} /> Park (F6)</button>
+              )}
+              {cart.length > 0 && <button className="btn-ghost flex-1" onClick={clearCart}>Clear (ESC)</button>}
+            </div>
           </div>
+
+          {/* Parked sales */}
+          {parked.length > 0 && (
+            <div className="card p-4">
+              <label className="label">Parked Sales ({parked.length})</label>
+              <div className="space-y-1.5">
+                {parked.map((p) => (
+                  <div key={p.id} className="flex items-center justify-between bg-slate-50 rounded-lg px-3 py-2 text-sm">
+                    <div className="min-w-0">
+                      <div className="font-medium text-slate-700 truncate">{p.label}</div>
+                      <div className="text-xs text-slate-400">
+                        {p.cart.length} item{p.cart.length === 1 ? '' : 's'} · {money(p.cart.reduce((a, l) => a + l.medicine.trade_price * l.quantity * (1 - (l.discount_percent || 0) / 100), 0))}
+                        {' · '}{new Date(p.time).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}
+                      </div>
+                    </div>
+                    <div className="flex gap-1 shrink-0 ml-2">
+                      <button className="btn-ghost !p-1.5 text-primary" title="Resume" onClick={() => resumeSale(p)}><PlayCircle size={17} /></button>
+                      <button className="btn-ghost !p-1.5 hover:text-red-500" title="Discard"
+                        onClick={() => persistParked(parked.filter((x) => x.id !== p.id))}><Trash2 size={15} /></button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </div>
 

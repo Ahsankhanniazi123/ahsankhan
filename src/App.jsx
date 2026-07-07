@@ -5,6 +5,8 @@ import AppShell from './components/layout/AppShell';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 import POS from './pages/POS';
+import SalesHistory from './pages/SalesHistory';
+import DayClose from './pages/DayClose';
 import Medicines from './pages/Medicines';
 import Stock from './pages/Stock';
 import Purchases from './pages/Purchases';
@@ -44,6 +46,8 @@ export default function App() {
       <Route element={<AppShell />}>
         <Route path="/" element={<Dashboard />} />
         <Route path="/pos" element={<Guard module="pos"><POS /></Guard>} />
+        <Route path="/sales-history" element={<Guard module="pos"><SalesHistory /></Guard>} />
+        <Route path="/day-close" element={<Guard module="pos"><DayClose /></Guard>} />
         <Route path="/medicines" element={<Guard module="medicines"><Medicines /></Guard>} />
         <Route path="/stock" element={<Guard module="stock"><Stock /></Guard>} />
         <Route path="/purchases" element={<Guard module="purchases"><Purchases /></Guard>} />

@@ -35,8 +35,20 @@ function initDb(dataDir) {
     throw err;
   }
   seed(db);
+  ensureSettings(db);
   db._dbPath = dbPath;
   return db;
+}
+
+// Settings added after v1 — INSERT OR IGNORE so existing installations pick them up on upgrade
+function ensureSettings(db) {
+  const added = {
+    near_expiry_days: '60',       // batches expiring within N days count as "near expiry" at POS
+    near_expiry_discount: '0',    // % auto-discount applied to near-expiry batches at POS (0 = off)
+    backup_extra_dir: ''          // extra backup destination: USB drive or a cloud-synced folder
+  };
+  const ins = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
+  for (const [k, v] of Object.entries(added)) ins.run(k, v);
 }
 
 function getDb() {

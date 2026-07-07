@@ -47,6 +47,53 @@
   }
 }
 
+/* ---------- Dark theme ----------
+   The app is styled with light utility classes; these overrides re-skin the
+   common surfaces under html.dark so every page inherits the theme. */
+.dark body { background-color: #0b1220; color: #cbd5e1; }
+.dark .bg-content { background-color: #0b1220; }
+.dark .bg-white { background-color: #151f33; }
+.dark .card { background-color: #151f33; border-color: #233150; }
+.dark .bg-slate-50, .dark .bg-slate-100 { background-color: #1c2946; }
+.dark .bg-slate-50\/60, .dark .bg-slate-50\/30, .dark .bg-slate-900\/50 { background-color: rgba(28, 41, 70, 0.6); }
+.dark .bg-blue-50, .dark .bg-blue-50\/50, .dark .bg-blue-50\/40, .dark .bg-blue-50\/30 { background-color: #182544; }
+.dark .text-slate-800, .dark .text-slate-700 { color: #e2e8f0; }
+.dark .text-slate-600 { color: #b3c0d4; }
+.dark .text-slate-500 { color: #8fa1ba; }
+.dark .text-slate-400 { color: #6c7f9c; }
+.dark .text-slate-300 { color: #5b6b85; }
+.dark .border-slate-50, .dark .border-slate-100, .dark .border-slate-200, .dark .border-blue-100\/50 { border-color: #283755; }
+.dark .divide-slate-100 > :not([hidden]) ~ :not([hidden]) { border-color: #283755; }
+.dark .hover\:bg-slate-50:hover, .dark .hover\:bg-slate-100:hover, .dark .hover\:bg-slate-200:hover { background-color: #22304f; }
+.dark .hover\:bg-blue-50\/50:hover, .dark .hover\:bg-blue-50\/40:hover { background-color: #1d2b4c; }
+.dark .hover\:border-slate-300:hover { border-color: #3b4d73; }
+.dark .input { background-color: #101a30; border-color: #2c3b5c; color: #dbe3ef; }
+.dark .input::placeholder { color: #5b6b85; }
+.dark .input:disabled, .dark .bg-slate-50.input { background-color: #17223c; }
+.dark .btn-secondary { background-color: #1b2740; color: #cbd5e1; border-color: #2c3b5c; }
+.dark .btn-secondary:hover { background-color: #22304f; }
+.dark .btn-ghost { color: #9fb0c8; }
+.dark .btn-ghost:hover { background-color: #1b2740; }
+/* colored chips, badges and alert panels */
+.dark .bg-green-100 { background-color: #0f2d1c; } .dark .bg-green-50 { background-color: #0e2418; }
+.dark .text-green-700, .dark .text-green-600 { color: #4ade80; }
+.dark .bg-red-100 { background-color: #391722; } .dark .bg-red-50 { background-color: #2b131c; }
+.dark .text-red-700, .dark .text-red-600, .dark .text-red-500 { color: #f87171; }
+.dark .border-red-200, .dark .border-red-100 { border-color: #5b2432; }
+.dark .bg-amber-100 { background-color: #33260e; } .dark .bg-amber-50 { background-color: #291f0d; }
+.dark .text-amber-700, .dark .text-amber-600 { color: #fbbf24; }
+.dark .bg-blue-100 { background-color: #16294d; }
+.dark .text-blue-700, .dark .text-blue-600 { color: #7fb0fb; }
+.dark .bg-purple-100 { background-color: #291d44; } .dark .bg-purple-50 { background-color: #211737; }
+.dark .text-purple-700, .dark .text-purple-600 { color: #c4b5fd; }
+.dark .border-green-100 { border-color: #1d4a2f; }
+/* invoice & print previews always stay paper-white */
+.dark .print-area, .dark .print-area .bg-white { background-color: #fff !important; }
+.dark .print-area { color: #000; }
+@media print {
+  .dark .print-area, .dark .print-area * { color: #000 !important; background: #fff !important; }
+}
+
 /* ---------- A4 invoice / report printing ---------- */
 @media print {
   @page {

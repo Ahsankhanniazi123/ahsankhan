@@ -7,6 +7,11 @@ import { ToastProvider } from './components/ui/Toast';
 import { initApi } from './api';
 import './index.css';
 
+// Restore the saved theme before first paint so there's no light flash
+if (localStorage.getItem('medpos-theme') === 'dark') {
+  document.documentElement.classList.add('dark');
+}
+
 // Resolve the embedded API server's dynamic port (via Electron IPC) before rendering
 initApi().then(() => {
   ReactDOM.createRoot(document.getElementById('root')).render(

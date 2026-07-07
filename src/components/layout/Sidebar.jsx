@@ -2,13 +2,15 @@ import { NavLink } from 'react-router-dom';
 import {
   LayoutDashboard, ShoppingCart, Pill, Boxes, PackagePlus, Truck, Users, BookOpen,
   Wallet, Contact, CalendarCheck, ClipboardList, FolderOpen, BarChart3, History,
-  UserCog, Settings, ChevronsLeft, ChevronsRight, Cross
+  UserCog, Settings, ChevronsLeft, ChevronsRight, Cross, ReceiptText, CalendarClock
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 
 const NAV = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, module: 'dashboard', end: true },
   { to: '/pos', label: 'Point of Sale', icon: ShoppingCart, module: 'pos' },
+  { to: '/sales-history', label: 'Sales History', icon: ReceiptText, module: 'pos' },
+  { to: '/day-close', label: 'Day Close', icon: CalendarClock, module: 'pos' },
   { to: '/medicines', label: 'Medicines', icon: Pill, module: 'medicines' },
   { to: '/stock', label: 'Stock', icon: Boxes, module: 'stock' },
   { to: '/purchases', label: 'Purchases', icon: PackagePlus, module: 'purchases' },

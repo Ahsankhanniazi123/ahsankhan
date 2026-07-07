@@ -1,21 +1,31 @@
 const path = require('path');
+const os = require('os');
 const fs = require('fs');
 const express = require('express');
 const cors = require('cors');
 const { initDb } = require('./db');
 const { authMiddleware } = require('./middleware/auth');
+const { runDailyBackup, applyPendingRestore } = require('./helpers/backup');
 
 /**
  * Start the embedded API server.
  * @param {object} opts
- * @param {string} opts.dataDir  where medpos_data.db lives (Electron userData)
- * @param {number} [opts.port]   0 = pick any free port (production default)
+ * @param {string} opts.dataDir     where medpos_data.db lives (Electron userData)
+ * @param {string} [opts.desktopDir] where the daily backup folder goes
+ * @param {number} [opts.port]      0 = pick any free port (production default)
  * @returns {Promise<{ port: number, server: import('http').Server, db: any }>}
  */
-function startServer({ dataDir, port = 0 }) {
+function startServer({ dataDir, desktopDir, port = 0 }) {
+  fs.mkdirSync(dataDir, { recursive: true });
+  applyPendingRestore(dataDir); // swap in a staged restore before the DB opens
   const db = initDb(dataDir);
   const filesDir = path.join(dataDir, 'files');
   fs.mkdirSync(filesDir, { recursive: true });
+
+  // Silent daily backup on every launch (Desktop + optional USB/cloud-synced folder)
+  const resolvedDesktop = desktopDir || path.join(os.homedir(), 'Desktop');
+  const extraDir = db.prepare("SELECT value FROM settings WHERE key = 'backup_extra_dir'").get()?.value || '';
+  runDailyBackup(db, resolvedDesktop, extraDir);
 
   const app = express();
   app.use(cors());
@@ -29,9 +39,12 @@ function startServer({ dataDir, port = 0 }) {
     return authMiddleware(req, res, next);
   });
 
-  const ctx = { filesDir };
+  const ctx = { filesDir, dataDir, desktopDir: resolvedDesktop };
   app.use('/api/auth', require('./routes/auth')(db));
   app.use('/api/dashboard', require('./routes/dashboard')(db));
+  app.use('/api/returns', require('./routes/returns')(db));
+  app.use('/api/day-close', require('./routes/day-close')(db));
+  app.use('/api/backup', require('./routes/backup')(db, ctx));
   app.use('/api/medicines', require('./routes/medicines')(db));
   app.use('/api/stock', require('./routes/stock')(db));
   app.use('/api/sales', require('./routes/sales')(db));

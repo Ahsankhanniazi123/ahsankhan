@@ -1,7 +1,6 @@
 const path = require('path');
 const { app, BrowserWindow, ipcMain, shell } = require('electron');
 const { startServer } = require('./server');
-const { runDailyBackup } = require('./server/helpers/backup');
 
 const isDev = !app.isPackaged;
 let mainWindow = null;
@@ -9,12 +8,9 @@ let apiPort = null;
 
 async function boot() {
   const dataDir = app.getPath('userData');
-  const { port } = await startServer({ dataDir, port: 0 }); // dynamic free port
+  // startServer also applies any staged restore and runs the silent daily backup
+  const { port } = await startServer({ dataDir, desktopDir: app.getPath('desktop'), port: 0 });
   apiPort = port;
-
-  // Silent daily backup to <Desktop>/MedPOS_Backup
-  runDailyBackup(path.join(dataDir, 'medpos_data.db'), app.getPath('desktop'));
-
   createWindow();
 }
 

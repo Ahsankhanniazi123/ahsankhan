@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Bell, LogOut, AlertTriangle, CalendarClock, ClipboardList } from 'lucide-react';
+import { Bell, LogOut, AlertTriangle, CalendarClock, ClipboardList, Moon, Sun } from 'lucide-react';
 import { api, call } from '../../api';
 import { useAuth } from '../../hooks/useAuth';
 import { fmtDate } from '../../utils/format';
@@ -13,7 +13,15 @@ export default function Topbar({ pharmacyName }) {
   const [now, setNow] = useState(new Date());
   const [bellOpen, setBellOpen] = useState(false);
   const [notif, setNotif] = useState({ count: 0, lowStock: [], expiring: [], pendingOrders: [] });
+  const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'));
   const bellRef = useRef(null);
+
+  const toggleTheme = () => {
+    const next = !dark;
+    setDark(next);
+    document.documentElement.classList.toggle('dark', next);
+    localStorage.setItem('medpos-theme', next ? 'dark' : 'light');
+  };
 
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 30000);
@@ -55,6 +63,11 @@ export default function Topbar({ pharmacyName }) {
           <div>{fmtDate(now.toISOString().slice(0, 10))}</div>
           <div>{now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</div>
         </div>
+
+        <button className="p-2 rounded-lg hover:bg-slate-100 text-slate-500" onClick={toggleTheme}
+          title={dark ? 'Switch to light mode' : 'Switch to dark mode'}>
+          {dark ? <Sun size={18} /> : <Moon size={18} />}
+        </button>
 
         <div className="relative" ref={bellRef}>
           <button className="relative p-2 rounded-lg hover:bg-slate-100 text-slate-500" onClick={() => setBellOpen((o) => !o)}>

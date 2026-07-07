@@ -1,6 +1,7 @@
 const express = require('express');
 const { requireModule } = require('../middleware/permissions');
 const { logActivity } = require('../helpers/logger');
+const { nextDocNumber } = require('../helpers/invoice-no');
 
 module.exports = function stockRoutes(db) {
   const router = express.Router();
@@ -138,6 +139,134 @@ module.exports = function stockRoutes(db) {
         oldValue: { quantity: batch.quantity }, newValue: { quantity: newQty, reason }
       });
       res.json({ success: true, data: null });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // POST /api/stock/import — bulk opening stock from a parsed spreadsheet
+  // body: { rows: [{ medicine (name or barcode), batch_no, expiry_date, quantity, purchase_price }] }
+  router.post('/import', requireModule('stock', true), (req, res) => {
+    try {
+      const { rows } = req.body || {};
+      if (!Array.isArray(rows) || rows.length === 0) {
+        return res.status(400).json({ success: false, error: 'No rows to import' });
+      }
+      if (rows.length > 10000) {
+        return res.status(400).json({ success: false, error: 'Import at most 10,000 rows at a time' });
+      }
+      const byBarcode = db.prepare('SELECT id, name FROM medicines WHERE is_active = 1 AND barcode = ?');
+      const byName = db.prepare('SELECT id, name FROM medicines WHERE is_active = 1 AND name = ? COLLATE NOCASE');
+      const ins = db.prepare(
+        'INSERT INTO stock (medicine_id, batch_no, expiry_date, quantity, purchase_price) VALUES (?, ?, ?, ?, ?)'
+      );
+      let imported = 0;
+      const errors = [];
+      const tx = db.transaction(() => {
+        rows.forEach((r, idx) => {
+          const key = String(r.medicine || '').trim();
+          if (!key) { errors.push({ row: idx + 1, error: 'Missing medicine name/barcode' }); return; }
+          const med = byBarcode.get(key) || byName.get(key);
+          if (!med) { errors.push({ row: idx + 1, error: `Medicine "${key}" not found — import it first` }); return; }
+          const qty = parseInt(r.quantity, 10);
+          if (!qty || qty <= 0) { errors.push({ row: idx + 1, error: `Invalid quantity for ${med.name}` }); return; }
+          const expiry = String(r.expiry_date || '').trim();
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(expiry)) {
+            errors.push({ row: idx + 1, error: `Expiry for ${med.name} must be YYYY-MM-DD` });
+            return;
+          }
+          ins.run(med.id, String(r.batch_no || 'OPENING').trim(), expiry, qty, Number(r.purchase_price) || 0);
+          imported += 1;
+        });
+      });
+      tx();
+      logActivity(db, {
+        username: req.user.username, action: 'STOCK_IMPORTED', module: 'stock',
+        recordLabel: `${imported} batches imported, ${errors.length} errors`,
+        newValue: { imported, errors: errors.length }
+      });
+      res.json({ success: true, data: { imported, errors } });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // POST /api/stock/supplier-returns — send near-expiry/damaged batches back to a supplier
+  // body: { supplier_id, items: [{ stock_id, quantity }], notes }
+  router.post('/supplier-returns', requireModule('stock', true), (req, res) => {
+    try {
+      const { supplier_id, items, notes } = req.body || {};
+      const supplier = db.prepare('SELECT * FROM suppliers WHERE id = ? AND is_active = 1').get(supplier_id);
+      if (!supplier) return res.status(400).json({ success: false, error: 'Select a valid supplier' });
+      if (!Array.isArray(items) || items.length === 0) {
+        return res.status(400).json({ success: false, error: 'Select at least one batch to return' });
+      }
+      const lines = [];
+      let totalValue = 0;
+      for (const it of items) {
+        const batch = db
+          .prepare('SELECT s.*, m.name AS medicine_name FROM stock s JOIN medicines m ON m.id = s.medicine_id WHERE s.id = ?')
+          .get(it.stock_id);
+        if (!batch) return res.status(400).json({ success: false, error: `Batch #${it.stock_id} not found` });
+        const qty = parseInt(it.quantity, 10);
+        if (!qty || qty <= 0) return res.status(400).json({ success: false, error: `Invalid quantity for ${batch.medicine_name}` });
+        if (qty > batch.quantity) {
+          return res.status(400).json({ success: false, error: `Only ${batch.quantity} left in ${batch.medicine_name} batch ${batch.batch_no}` });
+        }
+        const value = Math.round(qty * batch.purchase_price * 100) / 100;
+        totalValue += value;
+        lines.push({ batch, qty, value });
+      }
+      totalValue = Math.round(totalValue * 100) / 100;
+
+      const srNo = nextDocNumber(db, { prefix: 'SR', table: 'supplier_returns', column: 'sr_no' });
+      let returnId;
+      const tx = db.transaction(() => {
+        const info = db
+          .prepare('INSERT INTO supplier_returns (sr_no, supplier_id, total_value, notes, created_by) VALUES (?, ?, ?, ?, ?)')
+          .run(srNo, supplier.id, totalValue, notes || null, req.user.username);
+        returnId = info.lastInsertRowid;
+        const insItem = db.prepare(
+          `INSERT INTO supplier_return_items (return_id, stock_id, medicine_id, medicine_name, batch_no, expiry_date, quantity, purchase_price, value)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        );
+        const dec = db.prepare('UPDATE stock SET quantity = quantity - ? WHERE id = ?');
+        for (const { batch, qty, value } of lines) {
+          insItem.run(returnId, batch.id, batch.medicine_id, batch.medicine_name, batch.batch_no, batch.expiry_date, qty, batch.purchase_price, value);
+          dec.run(qty, batch.id);
+        }
+      });
+      tx();
+      logActivity(db, {
+        username: req.user.username, action: 'SUPPLIER_RETURN_CREATED', module: 'stock',
+        recordId: returnId, recordLabel: `${srNo} — ${supplier.name} — ${totalValue.toFixed(2)}`,
+        newValue: { sr_no: srNo, supplier: supplier.name, total_value: totalValue, items: lines.length }
+      });
+      const created = db.prepare('SELECT * FROM supplier_returns WHERE id = ?').get(returnId);
+      created.items = db.prepare('SELECT * FROM supplier_return_items WHERE return_id = ?').all(returnId);
+      res.json({ success: true, data: created });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // GET /api/stock/supplier-returns — history
+  router.get('/supplier-returns', requireModule('stock'), (req, res) => {
+    try {
+      const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+      const pageSize = Math.min(100, parseInt(req.query.pageSize, 10) || 20);
+      const total = db.prepare('SELECT COUNT(*) AS c FROM supplier_returns').get().c;
+      const rows = db
+        .prepare(
+          `SELECT r.*, s.name AS supplier_name,
+                  (SELECT COUNT(*) FROM supplier_return_items i WHERE i.return_id = r.id) AS item_count
+           FROM supplier_returns r JOIN suppliers s ON s.id = r.supplier_id
+           ORDER BY r.id DESC LIMIT ? OFFSET ?`
+        )
+        .all(pageSize, (page - 1) * pageSize);
+      const itemStmt = db.prepare('SELECT * FROM supplier_return_items WHERE return_id = ?');
+      rows.forEach((r) => { r.items = itemStmt.all(r.id); });
+      res.json({ success: true, data: { rows, total, page, pageSize } });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
     }

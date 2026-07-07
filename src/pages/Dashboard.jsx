@@ -34,11 +34,12 @@ function WeeklyBarChart({ data }) {
           <g key={d.key}>
             <rect x={x} y={H - 24 - h} width={bw * 0.7} height={h} rx="4"
                   fill={d.isToday ? '#2563EB' : '#bfdbfe'} />
-            <text x={x + bw * 0.35} y={H - 10} textAnchor="middle" fontSize="10" fill={d.isToday ? '#2563EB' : '#64748b'} fontWeight={d.isToday ? 700 : 400}>
+            <text x={x + bw * 0.35} y={H - 10} textAnchor="middle" fontSize="10"
+                  fill="currentColor" className={d.isToday ? 'text-primary font-bold' : 'text-slate-500'}>
               {d.label}
             </text>
             {d.total > 0 && (
-              <text x={x + bw * 0.35} y={H - 29 - h} textAnchor="middle" fontSize="8.5" fill="#475569">
+              <text x={x + bw * 0.35} y={H - 29 - h} textAnchor="middle" fontSize="8.5" fill="currentColor" className="text-slate-600">
                 {d.total >= 1000 ? `${Math.round(d.total / 1000)}k` : Math.round(d.total)}
               </text>
             )}
@@ -68,8 +69,8 @@ function DonutChart({ data }) {
           offset += frac;
           return seg;
         })}
-        <text x="70" y="67" textAnchor="middle" fontSize="11" fill="#64748b">This month</text>
-        <text x="70" y="82" textAnchor="middle" fontSize="12" fontWeight="700" fill="#1e293b">
+        <text x="70" y="67" textAnchor="middle" fontSize="11" fill="currentColor" className="text-slate-500">This month</text>
+        <text x="70" y="82" textAnchor="middle" fontSize="12" fontWeight="700" fill="currentColor" className="text-slate-800">
           {total >= 100000 ? `${(total / 1000).toFixed(0)}k` : num(total)}
         </text>
       </svg>

@@ -293,6 +293,76 @@ CREATE TABLE IF NOT EXISTS file_manager (
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Partial returns against a sale: restock the exact batches, refund cash or ledger credit
+CREATE TABLE IF NOT EXISTS sale_returns (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  return_no TEXT NOT NULL UNIQUE,
+  sale_id INTEGER NOT NULL REFERENCES sales(id),
+  invoice_no TEXT,
+  customer_id INTEGER REFERENCES customers(id),
+  customer_name TEXT,
+  total_amount REAL NOT NULL DEFAULT 0,
+  refund_method TEXT NOT NULL DEFAULT 'cash' CHECK (refund_method IN ('cash', 'ledger_credit')),
+  reason TEXT,
+  created_by TEXT,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS sale_return_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  return_id INTEGER NOT NULL REFERENCES sale_returns(id) ON DELETE CASCADE,
+  sale_item_id INTEGER NOT NULL REFERENCES sale_items(id),
+  medicine_id INTEGER NOT NULL,
+  medicine_name TEXT,
+  stock_id INTEGER,
+  batch_no TEXT,
+  quantity INTEGER NOT NULL,
+  unit_price REAL NOT NULL DEFAULT 0,
+  discount_percent REAL NOT NULL DEFAULT 0,
+  total REAL NOT NULL DEFAULT 0
+);
+
+-- End-of-day cash reconciliation (Z-report), one row per business day
+CREATE TABLE IF NOT EXISTS day_closes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  close_date TEXT NOT NULL UNIQUE,
+  opening_float REAL NOT NULL DEFAULT 0,
+  cash_sales REAL NOT NULL DEFAULT 0,
+  cash_refunds REAL NOT NULL DEFAULT 0,
+  cash_expenses REAL NOT NULL DEFAULT 0,
+  ledger_cash_in REAL NOT NULL DEFAULT 0,
+  expected_cash REAL NOT NULL DEFAULT 0,
+  counted_cash REAL NOT NULL DEFAULT 0,
+  difference REAL NOT NULL DEFAULT 0,
+  notes TEXT,
+  closed_by TEXT,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Near-expiry / damaged stock sent back to the supplier
+CREATE TABLE IF NOT EXISTS supplier_returns (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  sr_no TEXT NOT NULL UNIQUE,
+  supplier_id INTEGER NOT NULL REFERENCES suppliers(id),
+  total_value REAL NOT NULL DEFAULT 0,
+  notes TEXT,
+  created_by TEXT,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS supplier_return_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  return_id INTEGER NOT NULL REFERENCES supplier_returns(id) ON DELETE CASCADE,
+  stock_id INTEGER NOT NULL REFERENCES stock(id),
+  medicine_id INTEGER NOT NULL,
+  medicine_name TEXT,
+  batch_no TEXT,
+  expiry_date TEXT,
+  quantity INTEGER NOT NULL,
+  purchase_price REAL NOT NULL DEFAULT 0,
+  value REAL NOT NULL DEFAULT 0
+);
+
 CREATE TABLE IF NOT EXISTS activity_logs (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   username TEXT NOT NULL,
@@ -328,3 +398,9 @@ CREATE INDEX IF NOT EXISTS idx_orders_created_by ON sales_orders(created_by);
 CREATE INDEX IF NOT EXISTS idx_files_folder ON file_manager(folder_id);
 CREATE INDEX IF NOT EXISTS idx_medicines_name ON medicines(name);
 CREATE INDEX IF NOT EXISTS idx_medicines_barcode ON medicines(barcode);
+CREATE INDEX IF NOT EXISTS idx_sale_returns_sale ON sale_returns(sale_id);
+CREATE INDEX IF NOT EXISTS idx_sale_returns_created ON sale_returns(created_at);
+CREATE INDEX IF NOT EXISTS idx_sale_return_items_return ON sale_return_items(return_id);
+CREATE INDEX IF NOT EXISTS idx_sale_return_items_sale_item ON sale_return_items(sale_item_id);
+CREATE INDEX IF NOT EXISTS idx_supplier_returns_supplier ON supplier_returns(supplier_id);
+CREATE INDEX IF NOT EXISTS idx_supplier_return_items_return ON supplier_return_items(return_id);

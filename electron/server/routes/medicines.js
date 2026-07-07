@@ -51,6 +51,68 @@ module.exports = function medicinesRoutes(db) {
     }
   });
 
+  // POST /api/medicines/import — bulk import from a parsed spreadsheet
+  // body: { rows: [{ name, generic_name, brand, manufacturer, category, barcode, pack_size, unit,
+  //                  trade_price, sale_price, mrp, low_stock_threshold }], skip_existing }
+  router.post('/import', requireModule('medicines', true), (req, res) => {
+    try {
+      const { rows, skip_existing = true } = req.body || {};
+      if (!Array.isArray(rows) || rows.length === 0) {
+        return res.status(400).json({ success: false, error: 'No rows to import' });
+      }
+      if (rows.length > 10000) {
+        return res.status(400).json({ success: false, error: 'Import at most 10,000 rows at a time' });
+      }
+      const byBarcode = db.prepare('SELECT id FROM medicines WHERE is_active = 1 AND barcode = ?');
+      const byName = db.prepare('SELECT id FROM medicines WHERE is_active = 1 AND name = ? COLLATE NOCASE');
+      const ins = db.prepare(
+        `INSERT INTO medicines (name, generic_name, brand, manufacturer, category, barcode, pack_size, unit, trade_price, sale_price, mrp, low_stock_threshold)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      );
+      let imported = 0;
+      let skipped = 0;
+      const errors = [];
+      const tx = db.transaction(() => {
+        rows.forEach((r, idx) => {
+          const name = String(r.name || '').trim();
+          if (!name) { errors.push({ row: idx + 1, error: 'Missing medicine name' }); return; }
+          const barcode = r.barcode ? String(r.barcode).trim() : null;
+          const exists = (barcode && byBarcode.get(barcode)) || byName.get(name);
+          if (exists) {
+            if (skip_existing) { skipped += 1; return; }
+            errors.push({ row: idx + 1, error: `"${name}" already exists` });
+            return;
+          }
+          ins.run(
+            name,
+            r.generic_name ? String(r.generic_name).trim() : null,
+            r.brand ? String(r.brand).trim() : null,
+            r.manufacturer ? String(r.manufacturer).trim() : null,
+            r.category ? String(r.category).trim() : null,
+            barcode,
+            r.pack_size ? String(r.pack_size).trim() : null,
+            r.unit ? String(r.unit).trim() : null,
+            Number(r.trade_price) || 0,
+            Number(r.sale_price) || 0,
+            Number(r.mrp) || 0,
+            r.low_stock_threshold !== undefined && r.low_stock_threshold !== '' && r.low_stock_threshold != null
+              ? Number(r.low_stock_threshold) : null
+          );
+          imported += 1;
+        });
+      });
+      tx();
+      logActivity(db, {
+        username: req.user.username, action: 'MEDICINES_IMPORTED', module: 'medicines',
+        recordLabel: `${imported} imported, ${skipped} skipped, ${errors.length} errors`,
+        newValue: { imported, skipped, errors: errors.length }
+      });
+      res.json({ success: true, data: { imported, skipped, errors } });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
   router.post('/', requireModule('medicines', true), (req, res) => {
     try {
       const b = req.body || {};

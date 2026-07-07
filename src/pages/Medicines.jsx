@@ -1,12 +1,28 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Plus, Pencil, Trash2, Search } from 'lucide-react';
+import { Plus, Pencil, Trash2, Search, Upload } from 'lucide-react';
 import { api, call } from '../api';
 import { useToast } from '../hooks/useToast';
 import { useCanWrite } from '../hooks/usePermission';
 import Table from '../components/ui/Table';
 import Modal from '../components/ui/Modal';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
+import ImportWizard from '../components/ImportWizard';
 import { money } from '../utils/format';
+
+const IMPORT_FIELDS = [
+  { key: 'name', label: 'Medicine name', required: true },
+  { key: 'generic_name', label: 'Generic name' },
+  { key: 'brand', label: 'Brand' },
+  { key: 'manufacturer', label: 'Manufacturer' },
+  { key: 'category', label: 'Category' },
+  { key: 'barcode', label: 'Barcode' },
+  { key: 'pack_size', label: 'Pack size' },
+  { key: 'unit', label: 'Unit' },
+  { key: 'trade_price', label: 'Trade price (T.P.)' },
+  { key: 'sale_price', label: 'Sale price' },
+  { key: 'mrp', label: 'MRP' },
+  { key: 'low_stock_threshold', label: 'Low stock threshold' }
+];
 
 const EMPTY = {
   name: '', generic_name: '', brand: '', manufacturer: '', category: '', barcode: '',
@@ -26,6 +42,7 @@ export default function Medicines() {
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(null); // null | {form, id?}
   const [deleting, setDeleting] = useState(null);
+  const [importing, setImporting] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(() => {
@@ -113,11 +130,26 @@ export default function Medicines() {
           {categories.map((c) => <option key={c} value={c}>{c}</option>)}
         </select>
         {canWrite && (
-          <button className="btn-primary" onClick={() => setEditing({ form: { ...EMPTY } })}>
-            <Plus size={16} /> Add Medicine
-          </button>
+          <>
+            <button className="btn-secondary" onClick={() => setImporting(true)}>
+              <Upload size={16} /> Import
+            </button>
+            <button className="btn-primary" onClick={() => setEditing({ form: { ...EMPTY } })}>
+              <Plus size={16} /> Add Medicine
+            </button>
+          </>
         )}
       </div>
+
+      <ImportWizard open={importing} onClose={() => setImporting(false)}
+        title="Import Medicines from Excel / CSV"
+        fields={IMPORT_FIELDS}
+        hint="Bring your whole catalogue in at once. Rows whose name or barcode already exists are skipped, so re-importing is safe."
+        onImport={async (rows) => {
+          const res = await call(api.post('/medicines/import', { rows }));
+          load();
+          return res;
+        }} />
 
       <Table columns={columns} rows={rows} loading={loading} total={total} page={page} onPage={setPage} />
 

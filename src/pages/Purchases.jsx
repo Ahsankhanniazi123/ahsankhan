@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Plus, X, PackageCheck, Ban } from 'lucide-react';
+import { Plus, X, PackageCheck, Ban, Lightbulb } from 'lucide-react';
 import { api, call } from '../api';
 import { useToast } from '../hooks/useToast';
 import { useCanWrite } from '../hooks/usePermission';
@@ -19,6 +19,7 @@ export default function Purchases() {
   const [supplierId, setSupplierId] = useState('');
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
+  const [suggesting, setSuggesting] = useState(false);
   const [detail, setDetail] = useState(null);
   const [receiving, setReceiving] = useState(null);
   const [cancelling, setCancelling] = useState(null);
@@ -57,7 +58,12 @@ export default function Purchases() {
           {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
         <div className="flex-1" />
-        {canWrite && <button className="btn-primary" onClick={() => setCreating(true)}><Plus size={16} /> Create Purchase Order</button>}
+        {canWrite && (
+          <>
+            <button className="btn-secondary" onClick={() => setSuggesting(true)}><Lightbulb size={16} /> Reorder Suggestions</button>
+            <button className="btn-primary" onClick={() => setCreating(true)}><Plus size={16} /> Create Purchase Order</button>
+          </>
+        )}
       </div>
 
       <Table loading={loading} rows={data.rows} total={data.total} page={page} onPage={setPage} onRowClick={openDetail}
@@ -80,6 +86,7 @@ export default function Purchases() {
         ]} />
 
       <CreatePOModal open={creating} onClose={() => setCreating(false)} suppliers={suppliers} toast={toast} onSaved={load} />
+      <ReorderModal open={suggesting} onClose={() => setSuggesting(false)} suppliers={suppliers} toast={toast} onSaved={load} />
       <ReceiveModal po={receiving} onClose={() => setReceiving(null)} toast={toast} onSaved={load} />
       <ConfirmDialog open={!!cancelling} title="Cancel purchase order" message={`Cancel ${cancelling?.po_no}?`}
         confirmText="Cancel Order" onConfirm={cancel} onCancel={() => setCancelling(null)} />
@@ -118,6 +125,103 @@ export default function Purchases() {
         )}
       </Modal>
     </div>
+  );
+}
+
+function ReorderModal({ open, onClose, suppliers, toast, onSaved }) {
+  const [rows, setRows] = useState(null);
+  const [checked, setChecked] = useState({});
+  const [qtys, setQtys] = useState({});
+  const [prices, setPrices] = useState({});
+  const [supplierId, setSupplierId] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    setRows(null);
+    call(api.get('/purchases/reorder-suggestions'))
+      .then((data) => {
+        setRows(data);
+        const c = {}; const q = {}; const p = {};
+        data.forEach((r) => { c[r.medicine_id] = true; q[r.medicine_id] = r.suggested_qty; p[r.medicine_id] = r.last_price ?? r.trade_price; });
+        setChecked(c); setQtys(q); setPrices(p);
+        // Default to the supplier most of these items last came from
+        const counts = {};
+        data.forEach((r) => { if (r.last_supplier_id) counts[r.last_supplier_id] = (counts[r.last_supplier_id] || 0) + 1; });
+        const top = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
+        setSupplierId(top ? String(top[0]) : '');
+      })
+      .catch((e) => toast.error(e.message));
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const picked = (rows || []).filter((r) => checked[r.medicine_id] && (Number(qtys[r.medicine_id]) || 0) > 0);
+  const total = picked.reduce((a, r) => a + (Number(qtys[r.medicine_id]) || 0) * (Number(prices[r.medicine_id]) || 0), 0);
+
+  const createPO = async () => {
+    setBusy(true);
+    try {
+      const po = await call(api.post('/purchases', {
+        supplier_id: supplierId,
+        notes: 'Auto-generated from reorder suggestions',
+        items: picked.map((r) => ({
+          medicine_id: r.medicine_id,
+          quantity: Number(qtys[r.medicine_id]),
+          purchase_price: Number(prices[r.medicine_id]) || 0
+        }))
+      }));
+      toast.success(`${po.po_no} created with ${picked.length} items`);
+      onSaved(); onClose();
+    } catch (err) { toast.error(err.message); } finally { setBusy(false); }
+  };
+
+  return (
+    <Modal open={open} title="Reorder Suggestions" onClose={onClose} size="lg"
+      footer={<><button className="btn-secondary" onClick={onClose}>Close</button>
+        <button className="btn-primary" onClick={createPO} disabled={busy || !supplierId || picked.length === 0}>
+          {busy ? 'Creating…' : `Create PO (${picked.length} items) — ${money(total)}`}</button></>}>
+      {!rows ? (
+        <div className="text-center text-slate-400 py-8">Checking stock levels…</div>
+      ) : rows.length === 0 ? (
+        <div className="text-center text-slate-400 py-8">Nothing is below its reorder level 🎉</div>
+      ) : (
+        <div className="space-y-4 text-sm">
+          <p className="text-slate-500">
+            Suggested quantities cover roughly a month of demand (last-30-day sales) plus a safety buffer. Adjust anything before creating the PO.
+          </p>
+          <div><label className="label">Order from supplier *</label>
+            <select className="input !w-72" value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
+              <option value="">Select supplier…</option>
+              {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select></div>
+          <table className="w-full">
+            <thead><tr className="text-xs text-slate-400 uppercase border-b">
+              <th className="w-8" /><th className="text-left py-1">Medicine</th><th className="text-center">Stock</th>
+              <th className="text-center">Sold 30d</th><th className="w-24 text-center">Order Qty</th>
+              <th className="w-28 text-right">Unit Price</th><th className="text-left pl-3">Last Supplier</th>
+            </tr></thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.medicine_id} className="border-b border-slate-50">
+                  <td><input type="checkbox" className="w-4 h-4 accent-blue-600" checked={!!checked[r.medicine_id]}
+                    onChange={(e) => setChecked({ ...checked, [r.medicine_id]: e.target.checked })} /></td>
+                  <td className="py-2">
+                    <div className="font-medium text-slate-700">{r.name}</div>
+                    <div className="text-xs text-slate-400">{r.manufacturer}</div>
+                  </td>
+                  <td className="text-center"><span className="text-red-500 font-semibold">{r.stock_qty}</span> <span className="text-slate-400">/ {r.threshold}</span></td>
+                  <td className="text-center">{r.sold_30d}</td>
+                  <td><input type="number" min="1" className="input !py-1 text-center" value={qtys[r.medicine_id] ?? ''}
+                    onChange={(e) => setQtys({ ...qtys, [r.medicine_id]: Math.max(1, parseInt(e.target.value, 10) || 1) })} /></td>
+                  <td><input type="number" min="0" step="0.01" className="input !py-1 text-right" value={prices[r.medicine_id] ?? ''}
+                    onChange={(e) => setPrices({ ...prices, [r.medicine_id]: e.target.value })} /></td>
+                  <td className="pl-3 text-xs text-slate-500">{r.last_supplier_name || '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Modal>
   );
 }
 

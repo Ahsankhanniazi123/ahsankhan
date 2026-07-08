@@ -6,6 +6,7 @@ import { useCanWrite } from '../hooks/usePermission';
 import { useSettings } from '../components/layout/AppShell';
 import Modal from '../components/ui/Modal';
 import InvoicePrint from '../components/InvoicePrint';
+import PrintMount from '../components/PrintMount';
 import { money, num, fmtDate } from '../utils/format';
 
 const PAYMENT_METHODS = [
@@ -451,6 +452,13 @@ export default function POS() {
           <InvoicePrint sale={printSale} settings={settings} />
         </div>
       </Modal>
+
+      {/* Body-level copy used only for printing — escapes the modal's no-print wrapper */}
+      {printSale && (
+        <PrintMount>
+          <InvoicePrint sale={printSale} settings={settings} />
+        </PrintMount>
+      )}
     </div>
   );
 }

@@ -94,7 +94,16 @@
   .dark .print-area, .dark .print-area * { color: #000 !important; background: #fff !important; }
 }
 
-/* ---------- A4 invoice / report printing ---------- */
+/* ---------- A4 invoice / report printing ----------
+   The printable content carries the .print-area class. Inline reports (Day Close,
+   ledger statement, reports) keep their .print-area inside #root and isolate it
+   with the visibility trick. Modal invoices are ALSO rendered through a body-level
+   .print-portal (see PrintMount) so they escape the modal's `no-print`
+   (display:none) wrapper and its scroll clipping. On screen the portal is hidden. */
+.print-portal {
+  display: none;
+}
+
 @media print {
   @page {
     size: A4 portrait;
@@ -115,5 +124,19 @@
   }
   .no-print {
     display: none !important;
+  }
+
+  /* When an invoice portal is mounted (an invoice modal is open), hide the whole
+     app so the body-level portal prints from the top of page 1 — otherwise the
+     hidden but full-height app shell leaves a blank first page. The portal then
+     flows normally so long invoices paginate correctly. */
+  .print-portal {
+    display: block;
+  }
+  body:has(.print-portal) #root {
+    display: none !important;
+  }
+  .print-portal .print-area {
+    position: static;
   }
 }

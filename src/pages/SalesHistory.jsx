@@ -8,6 +8,7 @@ import Table from '../components/ui/Table';
 import Modal from '../components/ui/Modal';
 import StatusBadge from '../components/ui/StatusBadge';
 import InvoicePrint from '../components/InvoicePrint';
+import PrintMount from '../components/PrintMount';
 import { money, num, fmtDateTime } from '../utils/format';
 
 export default function SalesHistory() {
@@ -141,6 +142,13 @@ function SalesTab({ toast, canWrite, settings }) {
           <InvoicePrint sale={printSale} settings={settings} />
         </div>
       </Modal>
+
+      {/* Body-level copy used only for printing — escapes the modal's no-print wrapper */}
+      {printSale && (
+        <PrintMount>
+          <InvoicePrint sale={printSale} settings={settings} />
+        </PrintMount>
+      )}
     </div>
   );
 }

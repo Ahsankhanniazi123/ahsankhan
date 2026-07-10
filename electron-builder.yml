@@ -38,7 +38,11 @@ win:
 
 nsis:
   oneClick: false
-  perMachine: false
+  # per-machine (Program Files): a single admin install, then every Windows
+  # account on that PC can run MedPOS. per-user installs go into the
+  # installing account's private AppData folder, invisible to other logins —
+  # exactly the "works as admin, does nothing as another user" symptom.
+  perMachine: true
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true

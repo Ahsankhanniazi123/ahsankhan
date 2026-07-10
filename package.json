@@ -7,6 +7,9 @@
   "author": "MedPOS",
   "license": "UNLICENSED",
   "private": true,
+  "engines": {
+    "node": "18.x || 20.x || 22.x"
+  },
   "scripts": {
     "postinstall": "node scripts/generate-icon.js && electron-builder install-app-deps",
     "rebuild": "electron-builder install-app-deps",

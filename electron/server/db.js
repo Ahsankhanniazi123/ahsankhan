@@ -22,10 +22,21 @@ function initDb(dataDir) {
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');
 
+  const schema = fs.readFileSync(resolveSchemaPath(), 'utf8');
+
+  // Self-heal: CREATE TABLE IF NOT EXISTS only fires for a table that doesn't
+  // exist yet — it never fixes one left over from an older/interrupted schema
+  // version. Without this, a stale table (e.g. an "attendance" table created
+  // before the att_date column existed) would crash every single launch
+  // forever, since the mismatch is only ever discovered when a later
+  // CREATE INDEX statement references the missing column. Archive (never
+  // delete) anything structurally out of date first, so the schema below
+  // recreates it correctly.
+  archiveStaleTables(db, schema);
+
   // Apply the schema atomically. SQLite DDL is transactional, so wrapping the
   // whole schema in BEGIN/COMMIT means an interrupted first launch can never
   // leave a half-built database (e.g. a table created without its columns).
-  const schema = fs.readFileSync(resolveSchemaPath(), 'utf8');
   db.exec('BEGIN');
   try {
     db.exec(schema);
@@ -39,6 +50,48 @@ function initDb(dataDir) {
   ensureSettings(db);
   db._dbPath = dbPath;
   return db;
+}
+
+// Extracts { tableName: [columnName, ...] } from every
+// "CREATE TABLE IF NOT EXISTS name (\n  col TYPE ...,\n  ...\n);" block in
+// schema.sql. Constraint-only lines (UNIQUE / FOREIGN KEY / PRIMARY KEY /
+// CHECK / comments) are skipped — only real column definitions are kept.
+function parseExpectedColumns(schemaSql) {
+  const tables = {};
+  const tableRegex = /CREATE TABLE IF NOT EXISTS (\w+) \(([\s\S]*?)\n\);/g;
+  const skipWords = new Set(['UNIQUE', 'FOREIGN', 'PRIMARY', 'CHECK', 'CONSTRAINT']);
+  let match;
+  while ((match = tableRegex.exec(schemaSql))) {
+    const [, name, body] = match;
+    const cols = [];
+    for (const rawLine of body.split('\n')) {
+      const line = rawLine.trim().replace(/,$/, '');
+      if (!line || line.startsWith('--')) continue;
+      const firstWord = line.split(/\s+/)[0].toUpperCase();
+      if (skipWords.has(firstWord)) continue;
+      cols.push(line.split(/\s+/)[0]);
+    }
+    tables[name] = cols;
+  }
+  return tables;
+}
+
+function archiveStaleTables(db, schemaSql) {
+  const expected = parseExpectedColumns(schemaSql);
+  const existingTables = new Set(
+    db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => r.name)
+  );
+  const stamp = new Date().toISOString().replace(/[^0-9]/g, '');
+  for (const [table, cols] of Object.entries(expected)) {
+    if (!existingTables.has(table)) continue;
+    const actualCols = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name));
+    const missing = cols.filter((c) => !actualCols.has(c));
+    if (missing.length > 0) {
+      const legacyName = `${table}_legacy_${stamp}`;
+      db.exec(`ALTER TABLE ${table} RENAME TO ${legacyName}`);
+      console.error(`Archived stale table "${table}" -> "${legacyName}" (missing columns: ${missing.join(', ')})`);
+    }
+  }
 }
 
 // Columns added after v1 — ALTER TABLE only where missing, so existing databases upgrade in place.

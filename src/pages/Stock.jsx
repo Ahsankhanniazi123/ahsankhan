@@ -173,17 +173,19 @@ function StockRow({ m, striped, expanded, onToggle, canWrite, onAdjust, threshol
 }
 
 function StockInModal({ open, onClose, toast, onSaved }) {
+  const emptyNewMed = { generic_name: '', manufacturer: '', category: '', trade_price: '', sale_price: '', mrp: '' };
   const [form, setForm] = useState({ medicine_id: '', batch_no: '', expiry_date: '', quantity: '', purchase_price: '', supplier_id: '' });
   const [medQuery, setMedQuery] = useState('');
   const [medResults, setMedResults] = useState([]);
   const [medicine, setMedicine] = useState(null);
+  const [creating, setCreating] = useState(null); // null | { name, ...newMed }  → inline "create new medicine"
   const [suppliers, setSuppliers] = useState([]);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (open) {
       setForm({ medicine_id: '', batch_no: '', expiry_date: '', quantity: '', purchase_price: '', supplier_id: '' });
-      setMedicine(null); setMedQuery('');
+      setMedicine(null); setMedQuery(''); setCreating(null);
       call(api.get('/suppliers', { params: { pageSize: 100 } })).then((d) => setSuppliers(d.rows)).catch(() => {});
     }
   }, [open]);
@@ -195,6 +197,28 @@ function StockInModal({ open, onClose, toast, onSaved }) {
     }, 200);
     return () => clearTimeout(t);
   }, [medQuery]);
+
+  const startCreate = () => setCreating({ name: medQuery.trim(), ...emptyNewMed });
+
+  const createAndSelect = async () => {
+    if (!creating.name.trim()) { toast.error('Enter a medicine name'); return; }
+    setBusy(true);
+    try {
+      const created = await call(api.post('/medicines', {
+        name: creating.name.trim(),
+        generic_name: creating.generic_name || null,
+        manufacturer: creating.manufacturer || null,
+        category: creating.category || null,
+        trade_price: Number(creating.trade_price) || 0,
+        sale_price: Number(creating.sale_price) || 0,
+        mrp: Number(creating.mrp) || 0
+      }));
+      toast.success(`"${created.name}" added to the catalogue`);
+      setMedicine(created); setCreating(null); setMedQuery(''); setMedResults([]);
+    } catch (err) {
+      toast.error(err.message);
+    } finally { setBusy(false); }
+  };
 
   const save = async () => {
     setBusy(true);
@@ -219,19 +243,50 @@ function StockInModal({ open, onClose, toast, onSaved }) {
               <span className="text-sm font-medium text-slate-700">{medicine.name}</span>
               <button className="text-xs text-red-500" onClick={() => setMedicine(null)}>change</button>
             </div>
+          ) : creating ? (
+            /* Inline "create new medicine" — for products not yet in the catalogue */
+            <div className="border border-primary/30 bg-blue-50/40 rounded-lg p-3 space-y-3">
+              <div className="text-xs font-semibold text-primary">New medicine — add it to the catalogue</div>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="col-span-2"><label className="label">Name *</label>
+                  <input className="input" value={creating.name} onChange={(e) => setCreating({ ...creating, name: e.target.value })} autoFocus /></div>
+                <div><label className="label">Generic</label>
+                  <input className="input" value={creating.generic_name} onChange={(e) => setCreating({ ...creating, generic_name: e.target.value })} /></div>
+                <div><label className="label">Manufacturer</label>
+                  <input className="input" value={creating.manufacturer} onChange={(e) => setCreating({ ...creating, manufacturer: e.target.value })} /></div>
+                <div><label className="label">Trade price (T.P.)</label>
+                  <input className="input" type="number" min="0" step="0.01" value={creating.trade_price} onChange={(e) => setCreating({ ...creating, trade_price: e.target.value })} /></div>
+                <div><label className="label">Sale price</label>
+                  <input className="input" type="number" min="0" step="0.01" value={creating.sale_price} onChange={(e) => setCreating({ ...creating, sale_price: e.target.value })} /></div>
+                <div><label className="label">MRP</label>
+                  <input className="input" type="number" min="0" step="0.01" value={creating.mrp} onChange={(e) => setCreating({ ...creating, mrp: e.target.value })} /></div>
+              </div>
+              <div className="flex gap-2">
+                <button className="btn-primary !py-1.5" onClick={createAndSelect} disabled={busy}>{busy ? 'Creating…' : 'Create & Select'}</button>
+                <button className="btn-ghost !py-1.5" onClick={() => setCreating(null)}>Cancel</button>
+              </div>
+            </div>
           ) : (
             <>
               <input className="input" placeholder="Type to search…" value={medQuery} onChange={(e) => setMedQuery(e.target.value)} autoFocus />
-              {medResults.length > 0 && (
-                <div className="absolute z-20 mt-1 w-full card shadow-lg max-h-48 overflow-y-auto">
+              {medQuery.trim() && (
+                <div className="absolute z-20 mt-1 w-full card shadow-lg max-h-56 overflow-y-auto">
                   {medResults.map((m) => (
                     <button key={m.id} className="w-full px-3 py-2 text-left text-sm hover:bg-slate-50 border-b border-slate-50 last:border-0"
                       onClick={() => { setMedicine(m); setMedQuery(''); setMedResults([]); }}>
                       {m.name} <span className="text-xs text-slate-400">({m.manufacturer})</span>
                     </button>
                   ))}
+                  {medResults.length === 0 && (
+                    <div className="px-3 py-2 text-sm text-slate-400">No medicine matches “{medQuery.trim()}”.</div>
+                  )}
+                  <button className="w-full px-3 py-2 text-left text-sm text-primary font-medium hover:bg-blue-50 border-t border-slate-100 flex items-center gap-1.5"
+                    onClick={startCreate}>
+                    <Plus size={14} /> Add “{medQuery.trim()}” as a new medicine
+                  </button>
                 </div>
               )}
+              <p className="text-xs text-slate-400 mt-1">Search the catalogue and pick a medicine — or add a new one if it isn’t listed yet.</p>
             </>
           )}
         </div>

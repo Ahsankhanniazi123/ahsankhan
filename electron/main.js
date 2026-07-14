@@ -76,6 +76,27 @@ function createWindow() {
 
 ipcMain.handle('medpos:get-api-port', () => apiPort);
 
+// Reliable invoice printing. window.print() on Windows 11 opens a system
+// dialog that shows "This app doesn't support print preview" and is easy to
+// distrust after a blank-page scare. Instead we render the invoice to a real
+// PDF (honouring the same @media print / @page CSS the on-screen preview uses)
+// and open it in the OS PDF viewer — the user gets a true preview and prints
+// from there. Returns the PDF path, or throws so the renderer can fall back.
+ipcMain.handle('medpos:print-invoice', async (event, invoiceNo) => {
+  const wc = BrowserWindow.fromWebContents(event.sender)?.webContents || (mainWindow && mainWindow.webContents);
+  if (!wc) throw new Error('No window available to print');
+  const pdf = await wc.printToPDF({
+    printBackground: true,
+    preferCSSPageSize: true // use the @page { size: A4; margin: 10mm } from index.css
+  });
+  const safeName = String(invoiceNo || 'invoice').replace(/[^\w.-]+/g, '_');
+  const outPath = path.join(app.getPath('temp'), `MedPOS-${safeName}.pdf`);
+  fs.writeFileSync(outPath, pdf);
+  const openError = await shell.openPath(outPath); // '' on success
+  if (openError) throw new Error(openError);
+  return outPath;
+});
+
 app.whenReady().then(boot).catch((err) => {
   reportFatalError('MedPOS failed to start', err);
   app.quit();

@@ -7,6 +7,7 @@ import { useSettings } from '../components/layout/AppShell';
 import Modal from '../components/ui/Modal';
 import InvoicePrint from '../components/InvoicePrint';
 import PrintMount from '../components/PrintMount';
+import { printInvoice } from '../utils/printInvoice';
 import { money, num, fmtDate } from '../utils/format';
 
 const PAYMENT_METHODS = [
@@ -445,7 +446,7 @@ export default function POS() {
         footer={
           <>
             <button className="btn-secondary" onClick={() => setPrintSale(null)}>Close</button>
-            <button className="btn-primary" onClick={() => window.print()}><Printer size={15} /> Print Invoice</button>
+            <button className="btn-primary" onClick={() => printInvoice(printSale?.invoice_no, toast)}><Printer size={15} /> Print Invoice</button>
           </>
         }>
         <div className="border border-slate-200 rounded-lg p-4 overflow-x-auto">

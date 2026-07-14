@@ -9,6 +9,7 @@ import Modal from '../components/ui/Modal';
 import StatusBadge from '../components/ui/StatusBadge';
 import InvoicePrint from '../components/InvoicePrint';
 import PrintMount from '../components/PrintMount';
+import { printInvoice } from '../utils/printInvoice';
 import { money, num, fmtDateTime } from '../utils/format';
 
 export default function SalesHistory() {
@@ -137,7 +138,7 @@ function SalesTab({ toast, canWrite, settings }) {
       {/* Invoice reprint */}
       <Modal open={!!printSale} title={`Invoice ${printSale?.invoice_no || ''}`} onClose={() => setPrintSale(null)} size="lg"
         footer={<><button className="btn-secondary" onClick={() => setPrintSale(null)}>Close</button>
-          <button className="btn-primary" onClick={() => window.print()}><Printer size={15} /> Print</button></>}>
+          <button className="btn-primary" onClick={() => printInvoice(printSale?.invoice_no, toast)}><Printer size={15} /> Print</button></>}>
         <div className="border border-slate-200 rounded-lg p-4 overflow-x-auto">
           <InvoicePrint sale={printSale} settings={settings} />
         </div>
